@@ -9,7 +9,7 @@
 | 役割 | 既定の実装 | 差し替え候補 |
 |------|-----------|-------------|
 | 文章生成 | LFM2.5-1.2B-JP (ollama) | OpenAI 互換サーバー(llama.cpp / vLLM / LM Studio)、Claude Code CLI |
-| 音声合成 | [Irodori-TTS-500M-v3](https://huggingface.co/Aratako/Irodori-TTS-500M-v3)(ゼロショットボイスクローン、MPS) | GPT-SoVITS v2、Style-Bert-VITS2 |
+| 音声合成 | [Irodori-TTS-500M-v3](https://huggingface.co/Aratako/Irodori-TTS-500M-v3)(ゼロショットボイスクローン、MPS) | 任意(`backends.py` に実装を追加) |
 | 再生 | afplay(macOS 標準) | 任意の `play_cmd` |
 
 ### プラガブル設計
@@ -38,12 +38,14 @@ producer ──(ready_q, Semaphore=episodes_ahead)──> feeder ──(sentence
 
 必要なもの: macOS(既定の再生コマンド `afplay` を使う場合)、Python 3.10 以上、[uv](https://docs.astral.sh/uv/)、[ollama](https://ollama.com/)。
 
-```bash
-git clone https://github.com/ktnyt/neochi-cast.git
-cd neochi-cast
+TTS サーバー([Irodori-TTS-Server](https://github.com/Aratako/Irodori-TTS-Server))は submodule として同梱しています。`--recursive` で取得してください。
 
-# TTS サーバー(Irodori-TTS-Server)をリポジトリ直下に用意する
-git clone https://github.com/Aratako/Irodori-TTS-Server.git irodori-server
+```bash
+git clone --recursive https://github.com/ktnyt/neochi-cast.git
+cd neochi-cast
+# すでに clone 済みなら: git submodule update --init
+
+# TTS サーバーの依存をセットアップする
 (cd irodori-server && uv sync)
 
 # LLM モデルを取得する
@@ -96,12 +98,13 @@ cp /path/to/myvoice.wav irodori-server/voices/myvoice.wav
 
 ### TTS バックエンド
 
-- **`irodori`**([Irodori-TTS-Server](https://github.com/Aratako/Irodori-TTS-Server), OpenAI 互換):
-  - `voice` — `irodori-server/voices/` に置いた参照音声のファイル名(拡張子なし)
-  - `response_format` — `wav` / `mp3` / `flac` など(既定 `wav`)
-  - `extra_body` — `{"num_steps": 32, "duration_scale": 1.0}` のような追加パラメータ(任意)
-- **`gpt-sovits`**([GPT-SoVITS](https://github.com/RVC-Boss/GPT-SoVITS) api_v2): `url`, `ref_audio_path`(相対可), `ref_text`, `speed_factor`。`gpt-sovits/` にセットアップして使う(`tts_infer.yaml` 参照)
-- **`style-bert-vits2`**([Style-Bert-VITS2](https://github.com/litagin02/Style-Bert-VITS2) server_fastapi): `url`, `model_name`, `style`, `length` など。`sbv2/` にセットアップして使う
+既定は **`irodori`**([Irodori-TTS-Server](https://github.com/Aratako/Irodori-TTS-Server), OpenAI 互換)です。
+
+- `voice` — `irodori-server/voices/` に置いた参照音声のファイル名(拡張子なし)
+- `response_format` — `wav` / `mp3` / `flac` など(既定 `wav`。圧縮形式には FFmpeg が必要)
+- `extra_body` — `{"num_steps": 32, "duration_scale": 1.0}` のような追加パラメータ(任意)
+
+別の TTS を使いたい場合は、`TTSBackend` を実装したクラスを `backends.py` の `TTS_BACKENDS` に登録します(「プラガブル設計」参照)。
 
 ## 声の差し替え(ボイスクローン)
 
@@ -129,4 +132,4 @@ macOS 以外では `play_cmd` を環境の再生コマンド(`aplay`, `paplay` �
 
 ## ライセンス
 
-MIT License。ただし各バックエンドのモデル・サーバー(Irodori-TTS, GPT-SoVITS, Style-Bert-VITS2, LFM2.5 等)にはそれぞれのライセンスと利用規約があります。特にボイスクローンの利用条件は各モデルの規約に従ってください。
+MIT License。ただし利用する LLM / TTS のモデル・サーバー(既定では Irodori-TTS, LFM2.5 等)にはそれぞれのライセンスと利用規約があります。特にボイスクローンの利用条件は各モデルの規約に従ってください。

@@ -1,0 +1,3 @@
+[submodule "irodori-server"]
+	path = irodori-server
+	url = https://github.com/Aratako/Irodori-TTS-Server.git
