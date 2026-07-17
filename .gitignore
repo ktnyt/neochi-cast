@@ -1,0 +1,19 @@
+# 外部リポジトリのローカル環境(venv・モデル込み。README の手順で各自セットアップ)
+/irodori-server/
+/gpt-sovits/
+/sbv2/
+/mlx-tts/
+
+# 参照音声(ボイスクローン元。権利上コミットしない)
+/ref/
+
+# 実行時生成物
+/logs/
+*.log
+__pycache__/
+
+# ローカル設定・内部メモ
+/config.json
+/HANDOVER.md
+/.claude/
+.DS_Store

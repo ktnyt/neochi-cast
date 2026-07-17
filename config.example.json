@@ -1,0 +1,26 @@
+{
+  "llm": {
+    "backend": "ollama",
+    "model": "hf.co/LiquidAI/LFM2.5-1.2B-JP-GGUF:Q8_0",
+    "url": "http://127.0.0.1:11434"
+  },
+  "tts": {
+    "backend": "irodori",
+    "url": "http://127.0.0.1:8088",
+    "voice": "myvoice",
+    "response_format": "wav",
+    "extra_body": { "num_steps": 24 }
+  },
+  "script": {
+    "target_chars": 3200,
+    "sections": 5,
+    "topic_tokens": 3072,
+    "outline_tokens": 3072,
+    "section_tokens": 4096
+  },
+  "limit": 0,
+  "prebuffer": 6,
+  "episodes_ahead": 2,
+  "audio_buffer": 12,
+  "play_cmd": ["afplay"]
+}
