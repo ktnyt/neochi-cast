@@ -62,6 +62,8 @@ speed = 1.0                     # 話速(任意)
 | `jf_nezumi` | 女性 | C- |
 | `jm_kumo` | 男性 | C- |
 
+「品質」は Kokoro 公式モデルカード([VOICES.md](https://huggingface.co/hexgrad/Kokoro-82M/blob/main/VOICES.md))が付けたグレードで、学習データの品質と量の見積もりです(合成音声の聴感を実測したものではありません)。作者自身が主観的と断っているので、あくまで相対的な目安です。
+
 ## セットアップ
 
 必要なもの: macOS(既定の再生コマンド `afplay` を使う場合)、Python 3.11 以上(設定を TOML で読むため。3.10 以下は `pip install tomli` が必要)、[uv](https://docs.astral.sh/uv/)、[ollama](https://ollama.com/)。軽量構成(Kokoro)を使う場合は [Docker](https://www.docker.com/) も必要です(uv での TTS サーバーセットアップは不要になります)。
