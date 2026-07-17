@@ -2,7 +2,7 @@
 """neochi-cast — ローカル LLM + ボイスクローン TTS による無限ラジオ生成ループ。
 
 「ランダムな話題を選定」→「台本を順次生成」→「文ごとに音声生成」→「順次再生」
-を延々と繰り返す。LLM と TTS は backends.py で差し替え可能(config.json で選択)。
+を延々と繰り返す。LLM と TTS は backends.py で差し替え可能(config.toml で選択)。
 
 台本はエピソード単位で丸ごと先行生成する(episodes_ahead 本まで)。ただし初回の
 一本だけは、セクションが書き上がった端から文単位で流して再生を始める「順次再生」で、
@@ -10,7 +10,6 @@
 """
 
 import argparse
-import json
 import os
 import queue
 import random
@@ -25,10 +24,15 @@ import unicodedata
 import urllib.error
 import urllib.request
 
+try:
+    import tomllib  # Python 3.11+ 標準
+except ModuleNotFoundError:  # 3.10 以下は `pip install tomli` が必要
+    import tomli as tomllib
+
 import backends
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(BASE_DIR, "config.json")
+CONFIG_PATH = os.path.join(BASE_DIR, "config.toml")
 LOG_DIR = os.path.join(BASE_DIR, "logs")
 
 shutdown = threading.Event()
@@ -36,9 +40,9 @@ shutdown = threading.Event()
 
 def load_config():
     if not os.path.exists(CONFIG_PATH):
-        sys.exit("config.json がありません。config.example.json をコピーして編集してください。")
-    with open(CONFIG_PATH, encoding="utf-8") as f:
-        cfg = json.load(f)
+        sys.exit("config.toml がありません。config.example.toml をコピーして編集してください。")
+    with open(CONFIG_PATH, "rb") as f:
+        cfg = tomllib.load(f)
     # GPT-SoVITS バックエンドは絶対パスの参照音声を要求するので解決しておく
     tts = cfg.get("tts", {})
     ref = tts.get("ref_audio_path")
@@ -407,7 +411,7 @@ def main():
         type=int,
         default=None,
         metavar="N",
-        help="読み上げるエピソード本数。0 で無限に続ける(既定は config.json の limit、無ければ 0)",
+        help="読み上げるエピソード本数。0 で無限に続ける(既定は config.toml の limit、無ければ 0)",
     )
     args = parser.parse_args()
 

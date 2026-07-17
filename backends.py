@@ -265,6 +265,53 @@ class IrodoriTTS(TTSBackend):
         return self.url + "/health"
 
 
+class KokoroTTS(TTSBackend):
+    """Kokoro-FastAPI(OpenAI 互換 POST /v1/audio/speech)バックエンド。
+
+    Kokoro-82M は 82M パラメータの軽量 TTS で、GPU なし(CPU)でも実用速度で回る。
+    Irodori と違ってボイスクローンはせず、あらかじめ用意された名前付きボイスを使う。
+    日本語ボイスは jf_alpha / jf_gongitsune / jf_nezumi / jf_tebukuro(女性)、
+    jm_kumo(男性)で、voice にそのファイル名を指定する。
+    OpenAI 互換 API なので、話速は extra_body の {"speed": 1.1} で微調整できる。
+    """
+
+    def __init__(self, cfg):
+        self.url = cfg.get("url", "http://127.0.0.1:8880").rstrip("/")
+        self.model = cfg.get("model", "kokoro")
+        self.voice = cfg.get("voice", "jf_alpha")
+        self.response_format = cfg.get("response_format", "wav")
+        self.api_key = cfg.get("api_key")
+        self.extra = cfg.get("extra_body", {})  # speed, lang_code 等の追加パラメータ
+        self.audio_ext = self.response_format
+
+    def synthesize(self, text: str) -> bytes:
+        payload = {
+            "model": self.model,
+            "input": text,
+            "voice": self.voice,
+            "response_format": self.response_format,
+        }
+        payload.update(self.extra)
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        req = urllib.request.Request(
+            self.url + "/v1/audio/speech",
+            data=json.dumps(payload).encode(),
+            headers=headers,
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=300) as res:
+                return res.read()
+        except urllib.error.HTTPError as e:
+            raise TTSError(f"Kokoro エラー: {e.read().decode(errors='replace')}") from e
+        except (urllib.error.URLError, TimeoutError) as e:
+            raise TTSError(f"Kokoro 接続失敗: {e}") from e
+
+    def health_url(self) -> str | None:
+        return self.url + "/health"
+
+
 class StyleBertVITS2TTS(TTSBackend):
     """Style-Bert-VITS2 server_fastapi(GET /voice)バックエンド。
 
@@ -323,6 +370,7 @@ LLM_BACKENDS = {
 TTS_BACKENDS = {
     "gpt-sovits": GPTSoVITSTTS,
     "irodori": IrodoriTTS,
+    "kokoro": KokoroTTS,
     "style-bert-vits2": StyleBertVITS2TTS,
 }
 

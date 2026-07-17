@@ -1,0 +1,90 @@
+# neochi-cast 設定ファイル(TOML)。
+# このファイルを config.toml にコピーして使う(run.sh が無ければ自動でコピーする)。
+#   cp config.example.toml config.toml
+#
+# 既定は「ollama(LFM2.5)+ Irodori-TTS(ボイスクローン)」。
+# 別のバックエンドに差し替える例は、各セクションの下にコメントで載せてある。
+# 使いたい構成のブロックのコメント(先頭の #)を外し、元の [llm] / [tts] を消す。
+
+# ===== 全体のつまみ(トップレベル。TOML の仕様上、テーブル [..] より前に置く)=====
+limit          = 0            # 読み上げるエピソード本数。0 で無限(CLI の --limit N が優先)
+prebuffer      = 6            # 再生開始・再開時に貯める音声文数(大=淀みにくいが開始が遅い)
+episodes_ahead = 2            # エピソード先行生成本数
+audio_buffer   = 12           # 合成済み音声の先行バッファ深さ
+play_cmd       = ["afplay"]   # 再生コマンド。macOS 以外は ["aplay"] や ["paplay"] など
+
+# 別デバイス(仮想オーディオデバイス等)へ流す例(sox が必要):
+# play_cmd = ["sh", "-c", "AUDIODEV='BlackHole 2ch' play -q \"$0\""]
+
+
+# ===== LLM(文章生成)=====
+[llm]
+backend = "ollama"   # ollama | openai | claude-cli
+model   = "hf.co/LiquidAI/LFM2.5-1.2B-JP-GGUF:Q8_0"
+url     = "http://127.0.0.1:11434"
+# num_ctx = 8192
+
+# --- 別の LLM を使う例(上の [llm] を差し替える)---
+#
+# OpenAI 互換サーバー(llama.cpp / vLLM / LM Studio):
+# [llm]
+# backend = "openai"
+# model   = "your-model"
+# url     = "http://127.0.0.1:8080"
+# api_key = "sk-no-key"
+#
+# Claude Code CLI(`claude -p` を非対話で呼ぶ。クラウドの haiku 等を使いたいとき):
+# [llm]
+# backend    = "claude-cli"
+# model      = "haiku"                    # 例: haiku / sonnet
+# timeout    = 180                        # 秒
+# bin        = "claude"                   # claude 実行ファイル(PATH が通っていれば省略可)
+# extra_args = ["--max-turns", "1"]       # 単発生成に寄せる既定値
+
+
+# ===== TTS(音声合成)=====
+[tts]
+backend         = "irodori"           # irodori | kokoro | gpt-sovits | style-bert-vits2
+url             = "http://127.0.0.1:8088"
+voice           = "myvoice"           # irodori-server/voices/ のファイル名(拡張子なし)
+response_format = "wav"               # wav / mp3 / flac(圧縮形式は FFmpeg が必要)
+
+[tts.extra_body]
+num_steps = 24   # 音質と速度のトレードオフ(16=速い / 24=既定 / 40=高音質)
+
+# --- 別の TTS を使う例(上の [tts] と [tts.extra_body] を差し替える)---
+#
+# 軽量構成 Kokoro-82M(CPU で動く。GPU 不要。ボイスクローンは非対応で名前付きボイスを選ぶ):
+# [tts]
+# backend         = "kokoro"
+# url             = "http://127.0.0.1:8880"
+# voice           = "jf_alpha"   # jf_alpha / jf_gongitsune / jf_tebukuro / jf_nezumi(女性)、jm_kumo(男性)
+# response_format = "wav"
+# [tts.extra_body]
+# speed = 1.0                    # 話速(任意)
+#
+# Style-Bert-VITS2(server_fastapi):
+# [tts]
+# backend      = "style-bert-vits2"
+# url          = "http://127.0.0.1:5000"
+# model_name   = "your-model"
+# style        = "Neutral"
+# style_weight = 1.0
+# length       = 1.0            # 話速(大=ゆっくり)
+#
+# GPT-SoVITS(api_v2):
+# [tts]
+# backend        = "gpt-sovits"
+# url            = "http://127.0.0.1:9880"
+# ref_audio_path = "ref/myvoice.wav"   # 参照音声(相対パスはこのファイル基準で解決)
+# ref_text       = "参照音声の書き起こしテキスト"
+# speed_factor   = 1.0
+
+
+# ===== 台本の長さ =====
+[script]
+target_chars   = 3200   # 1エピソードの目標文字数
+sections       = 5      # セクション数
+topic_tokens   = 3072   # 話題選定の生成トークン上限
+outline_tokens = 3072   # アウトライン生成のトークン上限
+section_tokens = 4096   # 各セクション本文のトークン上限

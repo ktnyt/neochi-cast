@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 # neochi-cast 起動スクリプト。
-# config.json の tts.backend を読み、必要なサーバー(ollama + TTS)を未起動なら
+# config.toml の tts.backend を読み、必要なサーバー(ollama + TTS)を未起動なら
 # 立ち上げてからループを開始する。自分で起動したサーバーだけを終了時に片付ける。
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p logs
 
-if [[ ! -f config.json ]]; then
-  echo "config.json が無いので config.example.json からコピーします(tts.voice などは適宜編集してください)"
-  cp config.example.json config.json
+if [[ ! -f config.toml ]]; then
+  echo "config.toml が無いので config.example.toml からコピーします(tts.voice などは適宜編集してください)"
+  cp config.example.toml config.toml
 fi
 
-# --- config.json から必要な値を取り出す(TAB 区切りで受け取る) ---------------
+# --- config.toml から必要な値を取り出す(TAB 区切りで受け取る) ---------------
 read -r LLM_URL TTS_BACKEND TTS_URL < <(python3 - <<'PY'
-import json
-with open("config.json", encoding="utf-8") as f:
-    c = json.load(f)
+try:
+    import tomllib
+except ModuleNotFoundError:
+    import tomli as tomllib
+with open("config.toml", "rb") as f:
+    c = tomllib.load(f)
 llm = c.get("llm", {})
 tts = c.get("tts", {})
 print(
@@ -53,6 +56,18 @@ case "$TTS_BACKEND" in
       echo "starting Irodori-TTS-Server on :${PORT} ..."
       ( cd irodori-server && exec uv run --no-sync python -m irodori_openai_tts \
           --host 127.0.0.1 --port "$PORT" ) >logs/irodori_server.log 2>&1 &
+      STARTED_PIDS+=("$!")
+    fi
+    ;;
+  kokoro)
+    if ! curl -s -o /dev/null "${TTS_URL}/health" 2>/dev/null; then
+      # tts.url のポート(既定 8880)をコンテナの 8880 に割り当てる。
+      # CPU 版 Docker イメージなので GPU 不要。初回だけイメージを pull する。
+      PORT="$(printf '%s' "$TTS_URL" | sed -E 's#.*:([0-9]+).*#\1#')"
+      [[ "$PORT" =~ ^[0-9]+$ ]] || PORT=8880
+      echo "starting Kokoro-FastAPI (CPU, Docker) on :${PORT} ..."
+      docker run --rm -p "${PORT}:8880" ghcr.io/remsky/kokoro-fastapi-cpu:latest \
+        >logs/kokoro_server.log 2>&1 &
       STARTED_PIDS+=("$!")
     fi
     ;;

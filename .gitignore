@@ -7,6 +7,7 @@
 __pycache__/
 
 # ローカル設定・内部メモ
+/config.toml
 /config.json
 /HANDOVER.md
 /.claude/
