@@ -354,15 +354,17 @@ def producer_worker(llm, script_cfg, ready_q, episode_slots, history, limit=0):
     上限(既定2)に抑える。再生側がエピソードを1本読み終えるとパーミットが1つ戻り、
     その時点で次のエピソード生成が始まる = 「一本目を読み終えたら三本目を作り始める」。
 
-    初回の一本だけは、台本の完成を待たずに文が出来た端から Queue 越しに feeder へ
-    流す(順次再生)。起動直後の無音時間が「台本一本の生成時間」から「最初の
-    セクション1つ分」に縮む。二本目以降は再生中に時間の余裕があるため、従来どおり
-    丸ごと生成してから渡す。
+    どのエピソードも、台本の完成を待たずにセクション(文)が出来た端から Queue 越しに
+    feeder へ流す(順次再生)。起動直後だけでなく毎回、無音になりうる時間が「台本一本の
+    生成時間」から「最初のセクション1つ分」に縮む。
+
+    ただし ready_q へ渡した後に生成が失敗した場合(handed_off=True)は、そこまでに
+    出来た文で打ち切られたエピソードがそのまま流れる(feeder は None 終端で読み終える)。
+    渡す前の失敗(話題選定など)はパーミットを戻してリトライする。
 
     limit が正なら、その本数を feeder へ渡した時点で生成を打ち切る(それ以上は
     再生されないので LLM 呼び出しの無駄になる)。
     """
-    first = True
     produced = 0
     while not shutdown.is_set():
         if limit and produced >= limit:
@@ -379,22 +381,14 @@ def producer_worker(llm, script_cfg, ready_q, episode_slots, history, limit=0):
             no = random.randint(1000, 9999)
             topic = pick_topic(llm, history, script_cfg, no)
             history.append(topic)
-            if first:
-                first = False
-                sent_q = queue.Queue()  # 生成した文を端から流すチャネル(None が終端)
-                ready_q.put((no, topic, sent_q))
-                handed_off = True
-                try:
-                    for sent in dedup_sentences(iter_script(llm, topic, script_cfg)):
-                        sent_q.put(sent)
-                finally:
-                    sent_q.put(None)
-            else:
-                sentences = list(dedup_sentences(iter_script(llm, topic, script_cfg)))
-                if not sentences:
-                    raise backends.LLMError("空の台本が生成された")
-                ready_q.put((no, topic, sentences))
-                handed_off = True
+            sent_q = queue.Queue()  # 生成した文を端から流すチャネル(None が終端)
+            ready_q.put((no, topic, sent_q))
+            handed_off = True
+            try:
+                for sent in dedup_sentences(iter_script(llm, topic, script_cfg)):
+                    sent_q.put(sent)
+            finally:
+                sent_q.put(None)
         except Exception as e:
             log("error", f"エピソード生成に失敗、30秒後に再試行: {e}")
             if not handed_off:
@@ -456,9 +450,10 @@ def main():
     # 各エピソードの最終文には「そのエピソードのパーミットを返す」コールバックを載せ、
     # 再生完了(=読み終わり)を検知して次のエピソード生成を解禁する。
     #
-    # エピソードの文は list(先行生成済み)または Queue(初回のみ、生成中に順次
-    # 届く。None が終端)。どちらの場合も最終文が尽きるまで確定しないため、
-    # 1文保持して遅らせて送り、尽きた時点で最後の文にコールバックを載せる。
+    # エピソードの文は Queue(生成中に順次届く。None が終端)で受け取る。全エピソード
+    # がこの順次ストリーミングで流れる(list は先行生成済みを渡す防御的フォールバック)。
+    # どちらの場合も最終文が尽きるまで確定しないため、1文保持して遅らせて送り、尽きた
+    # 時点で最後の文にコールバックを載せる。
 
     def iter_episode_sentences(source):
         if isinstance(source, list):
