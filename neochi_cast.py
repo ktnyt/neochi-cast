@@ -347,6 +347,62 @@ def dedup_sentences(script_iter):
         yield sent
 
 
+def iter_read_script(text):
+    """与えられた台本を、生成モードと同じ前処理で文に分割する。
+
+    sanitize(記号・絵文字・マークダウン除去)→ strip_meta_preamble(指示の復唱除去)
+    → split_sentences(句点で分割)の順にかけ、(sec, sent) 形で yield する。
+    (sec は使わないが dedup_sentences のインターフェースに合わせて None を返す)
+    """
+    part = strip_meta_preamble(sanitize(text))
+    for sent in split_sentences(part):
+        yield None, sent
+
+
+def read_mode(tts, play_cmd, text, prebuffer, audio_buffer):
+    """与えられた台本を文ごとに区切って順に音読する(LLM を使わない)。
+
+    生成モードの tts_worker / player_worker とバッファ再生をそのまま流用する。
+    producer は無く、前処理済みの文を sentence_q へ流し込むだけ。最終文の再生完了、
+    または停止まで待ってから返る。
+    """
+    sentences = list(dedup_sentences(iter_read_script(text)))
+    if not sentences:
+        log("read", "読み上げる文がありません")
+        return
+    log("read", f"{len(sentences)} 文を読み上げます")
+
+    audio_buffer = max(audio_buffer, prebuffer + 2)
+    sentence_q = queue.Queue(maxsize=max(30, audio_buffer * 2))
+    play_q = queue.Queue(maxsize=audio_buffer)
+    input_done = threading.Event()  # これ以上文が来ないことを player に伝える
+    done = threading.Event()        # 最終文の再生完了で立てる
+
+    threading.Thread(target=tts_worker, args=(tts, sentence_q, play_q), daemon=True).start()
+    threading.Thread(
+        target=player_worker, args=(play_cmd, play_q, prebuffer, input_done), daemon=True
+    ).start()
+
+    last = len(sentences) - 1
+    for i, sent in enumerate(sentences):
+        if shutdown.is_set():
+            break
+        on_played = done.set if i == last else None  # 最終文の再生完了で done を立てる
+        if not put_interruptible(sentence_q, (i + 1, sent, on_played)):
+            break
+
+    # 初期バッファ(prebuffer 文、無ければ全文)が合成できたら「以降入力なし」を通知する。
+    # これで末尾が prebuffer 未満でも player が待ち続けずに流し切れる。
+    target = min(prebuffer, len(sentences))
+    while play_q.qsize() < target and not shutdown.is_set() and not done.is_set():
+        time.sleep(0.2)
+    input_done.set()
+
+    while not done.is_set() and not shutdown.is_set():
+        time.sleep(0.2)
+    log("read", "読み上げ完了")
+
+
 def producer_worker(llm, script_cfg, ready_q, episode_slots, history, limit=0):
     """エピソードを先行生成し続けるプロデューサー。
 
@@ -407,10 +463,42 @@ def main():
         metavar="N",
         help="読み上げるエピソード本数。0 で無限に続ける(既定は config.toml の limit、無ければ 0)",
     )
+    parser.add_argument(
+        "--read",
+        nargs="?",
+        const="-",
+        metavar="FILE",
+        help="台本音読モード。FILE の台本を文ごとに区切って音読する(LLM は使わない)。"
+        "FILE 省略時や - のときは標準入力から読む(例: cat 台本.txt | ./run.sh --read)",
+    )
     args = parser.parse_args()
 
     cfg = load_config()
     os.makedirs(LOG_DIR, exist_ok=True)
+
+    tts = backends.make_tts(cfg["tts"])
+    play_cmd = cfg.get("play_cmd", ["afplay"])
+
+    signal.signal(signal.SIGINT, lambda *a: shutdown.set())
+    signal.signal(signal.SIGTERM, lambda *a: shutdown.set())
+
+    # 台本音読モード: 与えられたテキストを文ごとに読み上げて終了する(LLM 不使用)。
+    if args.read is not None:
+        try:
+            if args.read == "-":
+                text = sys.stdin.read()
+            else:
+                with open(args.read, encoding="utf-8") as f:
+                    text = f.read()
+        except OSError as e:
+            sys.exit(f"台本の読み込みに失敗: {e}")
+        wait_for(f"TTS({cfg['tts'].get('backend')})", tts.health_url())
+        read_mode(
+            tts, play_cmd, text,
+            cfg.get("prebuffer", 2), cfg.get("audio_buffer", 12),
+        )
+        log("main", "終了処理中…")
+        return
 
     limit = args.limit if args.limit is not None else cfg.get("limit", 0)
     limit = max(0, limit)
@@ -418,12 +506,7 @@ def main():
         log("main", f"limit: {limit} 本のエピソードを読み上げたら終了します")
 
     llm = backends.make_llm(cfg["llm"])
-    tts = backends.make_tts(cfg["tts"])
-    play_cmd = cfg.get("play_cmd", ["afplay"])
     script_cfg = cfg.get("script", {})
-
-    signal.signal(signal.SIGINT, lambda *a: shutdown.set())
-    signal.signal(signal.SIGTERM, lambda *a: shutdown.set())
 
     wait_for(f"LLM({cfg['llm'].get('backend')})", llm.health_url())
     wait_for(f"TTS({cfg['tts'].get('backend')})", tts.health_url())

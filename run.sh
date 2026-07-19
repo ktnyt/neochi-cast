@@ -39,8 +39,14 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-# --- ollama(未起動なら立ち上げる) -----------------------------------------
-if ! curl -s -o /dev/null "${LLM_URL}/api/tags" 2>/dev/null; then
+# 台本音読モード(--read)なら LLM は使わないので ollama は起動しない。
+READ_MODE=0
+for a in "$@"; do
+  [[ "$a" == "--read" || "$a" == "--read="* ]] && READ_MODE=1
+done
+
+# --- ollama(未起動なら立ち上げる。音読モードでは不要) -----------------------
+if [[ "$READ_MODE" -eq 0 ]] && ! curl -s -o /dev/null "${LLM_URL}/api/tags" 2>/dev/null; then
   echo "starting ollama serve..."
   ollama serve >logs/ollama.log 2>&1 &
   STARTED_PIDS+=("$!")
